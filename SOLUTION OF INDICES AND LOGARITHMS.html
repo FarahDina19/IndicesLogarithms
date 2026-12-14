@@ -1519,12 +1519,13 @@
                             <span id="suggestedMethod" style="color: var(--method1-color);">-</span>
                         </div>
                         <div style="margin-top: 15px; padding: 15px; background: #f0f9ff; border-radius: 8px; font-size: 0.95rem;">
-                            <strong>ℹ️ Format jawapan:</strong> Boleh type sebagai integer (contoh: 3), decimal (contoh: 2.73 atau 3,32), atau fraction dalam decimal form.
+                            <strong>ℹ️ Format jawapan:</strong> Taip integer atau perpuluhan (contoh: 3, 2.73 atau 3,32). Tukar pecahan kepada perpuluhan dahulu. Untuk dua jawapan, pisahkan dengan koma dan guna titik perpuluhan (contoh: 2.5, -3).
                         </div>
                         <div class="control-buttons" style="margin-top: 20px;">
                             <button class="btn btn-primary" onclick="checkPracticeAnswer()">
                                 ✓ Semak Jawapan
                             </button>
+                            <button id="nextPractice" class="btn btn-primary" onclick="generatePractice()" hidden>Soalan seterusnya</button>
                             <button class="btn btn-secondary" onclick="generatePractice()">
                                 🔄 Soalan Baru
                             </button>
@@ -1532,7 +1533,7 @@
                                 💡 Tunjuk Penyelesaian
                             </button>
                         </div>
-                        <div id="practiceFeedback" class="feedback"></div>
+                        <div id="practiceFeedback" class="feedback" aria-live="polite"></div>
                     </div>
                 </div>
 
@@ -1720,41 +1721,29 @@
          * @param {number} tolerance - The allowed tolerance for decimal answers.
          * @returns {boolean} - True if the answer is correct within tolerance.
          */
-        function checkAnswer(userInput, correctAnswer, tolerance = 0.02) {
-            userInput = String(userInput).trim().replace(/ /g, ''); // Remove all spaces
-
-            // Handle multiple answers (comma-separated)
-            if (Array.isArray(correctAnswer)) {
-                const userAnswers = userInput.split(',')
-                                        .map(ans => ans.trim().replace(',', '.')) // Handle comma decimal too
-                                        .map(parseFloat)
-                                        .filter(num => !isNaN(num)) // Keep only valid numbers
-                                        .sort((a, b) => a - b); // Sort for comparison
-                const correctAnswersSorted = [...correctAnswer].sort((a, b) => a - b);
-
-                if (userAnswers.length !== correctAnswersSorted.length) {
-                    return false; // Wrong number of answers
-                }
-
-                // Check each answer within tolerance
-                for (let i = 0; i < userAnswers.length; i++) {
-                    if (Math.abs(userAnswers[i] - correctAnswersSorted[i]) > tolerance) {
-                        return false;
-                    }
-                }
-                return true; // All answers match
-            } else {
-                // Handle single answer
-                 userInput = userInput.replace(',', '.'); // Replace comma decimal
-                 const userNum = parseFloat(userInput);
-                 const correctNum = parseFloat(correctAnswer);
-
-                 if (isNaN(userNum) || isNaN(correctNum)) {
-                     return false;
-                 }
-                 return Math.abs(userNum - correctNum) <= tolerance;
-            }
+        // Parse the whole value: expressions and trailing characters must never earn marks.
+        function parseAnswerNumber(value, decimalComma = false) {
+            const text = String(value).trim();
+            const normalized = decimalComma ? text.replace(',', '.') : text;
+            if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) return NaN;
+            const number = Number(normalized);
+            return Number.isFinite(number) ? number : NaN;
         }
+
+        function checkAnswer(userInput, correctAnswer, tolerance = 0.02) {
+            if (Array.isArray(correctAnswer)) {
+                // Commas separate roots here; use decimal points within each root.
+                const answers = String(userInput).split(',').map(value => parseAnswerNumber(value));
+                if (answers.length !== correctAnswer.length || answers.some(value => !Number.isFinite(value))) return false;
+                answers.sort((a, b) => a - b);
+                const expected = [...correctAnswer].sort((a, b) => a - b);
+                return answers.every((value, index) => Math.abs(value - expected[index]) <= tolerance);
+            }
+            const value = parseAnswerNumber(userInput, true);
+            return Number.isFinite(value) && Math.abs(value - correctAnswer) <= tolerance;
+        }
+
+        let practiceSolved = false;
 
 
         // ============================================
@@ -2105,7 +2094,11 @@
             const methodEl = document.getElementById('suggestedMethod');
             const multipleAnswersInfo = document.getElementById('multipleAnswersInfo');
             
+            practiceSolved = false;
+            document.getElementById('nextPractice').hidden = true;
+            answerEl.disabled = false;
             answerEl.value = '';
+            feedbackEl.textContent = '';
             feedbackEl.className = 'feedback';
             requiresMultipleAnswers = false; // Reset flag
             multipleAnswersInfo.style.display = 'none'; // Hide info by default
@@ -2352,6 +2345,7 @@
 
 
         function checkPracticeAnswer() {
+            if (practiceSolved) return;
             const answerEl = document.getElementById('practiceAnswer');
             const feedbackEl = document.getElementById('practiceFeedback');
             const userInput = answerEl.value.trim();
@@ -2379,13 +2373,14 @@
                 answerEl.classList.add('correct');
                 setTimeout(() => answerEl.classList.remove('correct'), 1000);
                 
-                // Automatically generate a new question on correct answer
-                setTimeout(generatePractice, 1500); 
+                practiceSolved = true;
+                answerEl.disabled = true;
+                document.getElementById('nextPractice').hidden = false;
 
             } else {
-                // Show the correct answer when the user is wrong
+                // Preserve another attempt; solutions are available only on request.
                 feedbackEl.className = 'feedback error show';
-                feedbackEl.innerHTML = `❌ Salah! Jawapan betul: ${correctAnswerDisplay}`;
+                feedbackEl.textContent = '✗ Cuba lagi. Hint: gunakan ' + currentPracticeMethod + '. Semak operasi dan domain logaritma. Taip nombor penuh; tukar pecahan kepada perpuluhan.';
                 answerEl.classList.add('incorrect');
                 setTimeout(() => answerEl.classList.remove('incorrect'), 500);
             }
